@@ -10,7 +10,7 @@ Files: debian/*
 Copyright: 2025 Bardia Moshiri <bardia@furilabs.com>
 License: BSD-3-clause
 
-License: GPL-2.0
+License: GPL-2
  This package is free software; you can redistribute it and/or modify
  it under the terms of version 2 of the GNU General Public License
  as published by the Free Software Foundation.
