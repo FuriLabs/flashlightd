@@ -1,8 +1,10 @@
 CC = gcc
-CFLAGS = $(shell pkg-config --cflags gio-2.0 gstreamer-1.0)
+CFLAGS = $(shell pkg-config --cflags gio-2.0 gstreamer-1.0) -Iinclude
 LDFLAGS = $(shell pkg-config --libs gio-2.0 gstreamer-1.0)
 
-SOURCES = src/flashlightd.c
+SOURCES = src/flashlightd.c \
+          src/sysfs.c \
+          src/gstreamer.c
 TARGET = flashlightd
 
 PREFIX ?= /usr
