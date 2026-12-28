@@ -24,6 +24,13 @@ set_flashlight_gstreamer(FlashlightServer *server)
             if (error != NULL) {
                 g_warning("Failed to create GStreamer pipeline: %s", error->message);
                 g_error_free(error);
+
+                /* gst_parse_launch may return a partial pipeline with the error */
+                if (server->pipeline != NULL) {
+                    gst_object_unref(server->pipeline);
+                    server->pipeline = NULL;
+                }
+
                 server->use_sysfs = TRUE;
                 g_debug("Falling back to sysfs method");
                 set_flashlight_sysfs(server);
@@ -33,6 +40,8 @@ set_flashlight_gstreamer(FlashlightServer *server)
             GstStateChangeReturn ret = gst_element_set_state(server->pipeline, GST_STATE_PLAYING);
             if (ret == GST_STATE_CHANGE_FAILURE) {
                 g_warning("Failed to set GStreamer pipeline to PLAYING state");
+                /* its elements are only let go from the NULL state */
+                gst_element_set_state(server->pipeline, GST_STATE_NULL);
                 gst_object_unref(server->pipeline);
                 server->pipeline = NULL;
                 server->use_sysfs = TRUE;
