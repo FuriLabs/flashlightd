@@ -3,6 +3,8 @@
  * Copyright (C) 2025 Bardia Moshiri <bardia@furilabs.com>
  */
 
+#include <glib-unix.h>
+
 #include "flashlightd.h"
 
 #define FLASHLIGHTD_BUS_NAME "io.furios.Flashlightd"
@@ -31,6 +33,9 @@ cleanup_server(FlashlightServer *server)
         gst_element_set_state(server->pipeline, GST_STATE_NULL);
         gst_object_unref(server->pipeline);
     }
+
+    /* turns the torch off if it is on */
+    camera_hal_torch_free(server->camera_hal);
 
     GSList *current = server->sysfs_path;
     while (current != NULL) {
@@ -72,6 +77,19 @@ emit_property_changed(FlashlightServer *server, const gchar *property_name, GVar
 static void
 set_flashlight(FlashlightServer *server)
 {
+    /*
+     * the camera HAL first, unless the torch is on through GStreamer. it is
+     * asked again every time, also after a fallback to sysfs: the camera
+     * provider may not have been up yet. the other backend is turned off
+     * as well, it has the torch if the camera HAL was not there before
+     */
+    if (!server->force_sysfs) {
+        if (server->brightness == 0)
+            camera_hal_torch_set(server->camera_hal, FALSE);
+        else if (server->pipeline == NULL && camera_hal_torch_set(server->camera_hal, TRUE))
+            return;
+    }
+
     if (server->use_sysfs)
         set_flashlight_sysfs(server);
     else
@@ -162,7 +180,9 @@ initialize_server(GDBusConnection *connection)
     server = g_new0(FlashlightServer, 1);
     server->connection = connection;
     server->brightness = 0;
-    server->use_sysfs = g_file_test("/usr/lib/furios/device/flashlightd-sysfs", G_FILE_TEST_EXISTS);
+    server->force_sysfs = g_file_test("/usr/lib/furios/device/flashlightd-sysfs", G_FILE_TEST_EXISTS);
+    server->use_sysfs = server->force_sysfs;
+    server->camera_hal = camera_hal_torch_new();
 
     initialize_sysfs_paths(server);
     initialize_max_brightness(server);
@@ -213,6 +233,15 @@ on_name_lost(GDBusConnection *connection,
     }
 }
 
+static gboolean
+on_signal(gpointer user_data)
+{
+    g_debug("Stopping flashlightd");
+    g_main_loop_quit((GMainLoop *)user_data);
+
+    return G_SOURCE_CONTINUE;
+}
+
 int
 main(int argc, char *argv[])
 {
@@ -242,6 +271,11 @@ main(int argc, char *argv[])
                               NULL);
 
     loop = g_main_loop_new(NULL, FALSE);
+
+    /* leave through cleanup_server, a torch on the camera HAL stays on otherwise */
+    g_unix_signal_add(SIGTERM, on_signal, loop);
+    g_unix_signal_add(SIGINT, on_signal, loop);
+
     g_main_loop_run(loop);
 
     g_bus_unown_name(owner_id);
