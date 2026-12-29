@@ -23,20 +23,25 @@ read_file_contents(const gchar *path, gchar **content, gsize *length)
     return g_file_get_contents(path, content, length, NULL);
 }
 
-static void
+static gboolean
 write_to_file(const char *path, const char *value)
 {
+    gboolean written = TRUE;
+
     g_debug("Writing to %s: %s", path, value);
     int fd = open(path, O_WRONLY);
     if (fd == -1) {
         perror("open");
-        return;
+        return FALSE;
     }
 
-    if (write(fd, value, strlen(value)) == -1)
+    if (write(fd, value, strlen(value)) == -1) {
         perror("write");
+        written = FALSE;
+    }
 
     close(fd);
+    return written;
 }
 
 static guint
@@ -232,22 +237,27 @@ initialize_max_brightness(FlashlightServer *server)
         server->scalable = FALSE;
 }
 
-static void
+/* TRUE if one of the nodes took the value */
+static gboolean
 write_brightness_to_all_paths(FlashlightServer *server, guint value)
 {
+    gboolean written = FALSE;
     GSList *current = server->sysfs_path;
     while (current != NULL) {
         const gchar *path = (const gchar *)current->data;
 
         if (g_file_test(path, G_FILE_TEST_EXISTS)) {
             gchar *brightness_str = g_strdup_printf("%u\n", value);
-            write_to_file(path, brightness_str);
+            if (write_to_file(path, brightness_str))
+                written = TRUE;
             g_debug("Writing %u to: %s", value, path);
             g_free(brightness_str);
         }
 
         current = current->next;
     }
+
+    return written;
 }
 
 gboolean
@@ -258,10 +268,9 @@ set_flashlight_sysfs(FlashlightServer *server)
     if (server->scalable_path != NULL && server->scalable) {
         /* Special case for devices with separate scaling node */
         if (server->brightness == 0) {
-            write_brightness_to_all_paths(server, 0);
-            success = TRUE;
+            success = write_brightness_to_all_paths(server, 0);
         } else {
-            write_brightness_to_all_paths(server, 1);
+            success = write_brightness_to_all_paths(server, 1);
 
             /* Set the brightness using the scaling node */
             if (g_file_test(server->scalable_path, G_FILE_TEST_EXISTS)) {
@@ -275,7 +284,6 @@ set_flashlight_sysfs(FlashlightServer *server)
                 g_debug("Setting brightness - wrote %u to scaling path: %s",
                         scaled_value, server->scalable_path);
             }
-            success = TRUE;
         }
     } else {
         /* Single node for both turning on and scalable */
@@ -295,10 +303,10 @@ set_flashlight_sysfs(FlashlightServer *server)
                 }
 
                 gchar *brightness_str = g_strdup_printf("%u\n", value_to_write);
-                write_to_file(path, brightness_str);
+                if (write_to_file(path, brightness_str))
+                    success = TRUE;
                 g_debug("Writing %u to: %s", value_to_write, path);
                 g_free(brightness_str);
-                success = TRUE;
             }
 
             current = current->next;
