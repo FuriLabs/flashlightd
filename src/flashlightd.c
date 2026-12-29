@@ -34,6 +34,12 @@ cleanup_server(FlashlightServer *server)
         gst_object_unref(server->pipeline);
     }
 
+    /* a torch that is on through sysfs stays on when the daemon is gone */
+    if (server->brightness > 0) {
+        server->brightness = 0;
+        set_flashlight_sysfs(server);
+    }
+
     /* turns the torch off if it is on */
     camera_hal_torch_free(server->camera_hal);
 
