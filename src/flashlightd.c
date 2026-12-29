@@ -77,23 +77,27 @@ emit_property_changed(FlashlightServer *server, const gchar *property_name, GVar
 static void
 set_flashlight(FlashlightServer *server)
 {
-    /*
-     * the camera HAL first, unless the torch is on through GStreamer. it is
-     * asked again every time, also after a fallback to sysfs: the camera
-     * provider may not have been up yet. the other backend is turned off
-     * as well, it has the torch if the camera HAL was not there before
-     */
-    if (!server->force_sysfs) {
-        if (server->brightness == 0)
-            camera_hal_torch_set(server->camera_hal, FALSE);
-        else if (server->pipeline == NULL && camera_hal_torch_set(server->camera_hal, TRUE))
-            return;
+    /* off goes to every backend, each one only turns off what it turned on */
+    if (server->brightness == 0) {
+        set_flashlight_sysfs(server);
+        camera_hal_torch_set(server->camera_hal, FALSE);
+        set_flashlight_gstreamer(server);
+        return;
     }
 
-    if (server->use_sysfs)
-        set_flashlight_sysfs(server);
-    else
-        set_flashlight_gstreamer(server);
+    /* the backend that is closest to the hardware first */
+    if (set_flashlight_sysfs(server))
+        return;
+
+    /*
+     * not while the torch is on through GStreamer, which has the camera open.
+     * the camera HAL is asked again every time, also after GStreamer was
+     * used: the camera provider may not have been up yet
+     */
+    if (server->pipeline == NULL && camera_hal_torch_set(server->camera_hal, TRUE))
+        return;
+
+    set_flashlight_gstreamer(server);
 }
 
 static void
@@ -180,8 +184,6 @@ initialize_server(GDBusConnection *connection)
     server = g_new0(FlashlightServer, 1);
     server->connection = connection;
     server->brightness = 0;
-    server->force_sysfs = g_file_test("/usr/lib/furios/device/flashlightd-sysfs", G_FILE_TEST_EXISTS);
-    server->use_sysfs = server->force_sysfs;
     server->camera_hal = camera_hal_torch_new();
 
     initialize_sysfs_paths(server);
@@ -243,21 +245,12 @@ on_signal(gpointer user_data)
 }
 
 int
-main(int argc, char *argv[])
+main(void)
 {
     guint owner_id;
     GMainLoop *loop;
 
     g_debug("Starting flashlightd");
-
-    gboolean force_sysfs = g_file_test("/usr/lib/furios/device/flashlightd-sysfs", G_FILE_TEST_EXISTS);
-    if (force_sysfs)
-        g_debug("Sysfs mode is forced by configuration file");
-
-    if (!force_sysfs) {
-        g_debug("Initializing GStreamer");
-        gst_init(&argc, &argv);
-    }
 
     g_debug("Registering on D-Bus as %s", FLASHLIGHTD_BUS_NAME);
 

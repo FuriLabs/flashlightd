@@ -17,6 +17,12 @@ set_flashlight_gstreamer(FlashlightServer *server)
         }
     } else {
         if (server->pipeline == NULL) {
+            /* only devices that get here need GStreamer */
+            if (!gst_is_initialized()) {
+                g_debug("Initializing GStreamer");
+                gst_init(NULL, NULL);
+            }
+
             g_debug("Turning flashlight on via GStreamer");
             GError *error = NULL;
             server->pipeline = gst_parse_launch("droidcamsrc video-torch=true mode=2 ! fakesink", &error);
@@ -31,9 +37,6 @@ set_flashlight_gstreamer(FlashlightServer *server)
                     server->pipeline = NULL;
                 }
 
-                server->use_sysfs = TRUE;
-                g_debug("Falling back to sysfs method");
-                set_flashlight_sysfs(server);
                 return;
             }
 
@@ -44,9 +47,6 @@ set_flashlight_gstreamer(FlashlightServer *server)
                 gst_element_set_state(server->pipeline, GST_STATE_NULL);
                 gst_object_unref(server->pipeline);
                 server->pipeline = NULL;
-                server->use_sysfs = TRUE;
-                g_debug("Falling back to sysfs method");
-                set_flashlight_sysfs(server);
             }
         }
     }

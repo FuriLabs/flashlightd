@@ -20,8 +20,6 @@ typedef struct {
     guint brightness;
     guint max_brightness;
     gboolean scalable;
-    gboolean use_sysfs;
-    gboolean force_sysfs;
     gchar *scalable_path;
     guint scalable_max_brightness;
 } FlashlightServer;
