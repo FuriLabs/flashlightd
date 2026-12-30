@@ -5,7 +5,7 @@ LDFLAGS = $(shell pkg-config --libs gio-2.0 gstreamer-1.0 libgbinder)
 SOURCES = src/flashlightd.c \
           src/sysfs.c \
           src/gstreamer.c \
-          src/camera_hal.c
+          src/camerahal.c
 TARGET = flashlightd
 
 PREFIX ?= /usr

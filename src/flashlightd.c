@@ -29,28 +29,16 @@ static FlashlightServer *server = NULL;
 static void
 cleanup_server(FlashlightServer *server)
 {
-    if (server->pipeline != NULL) {
-        gst_element_set_state(server->pipeline, GST_STATE_NULL);
-        gst_object_unref(server->pipeline);
-    }
+    gst_torch_free(server->gst);
 
     /* a torch that is on through sysfs stays on when the daemon is gone */
-    if (server->brightness > 0) {
-        server->brightness = 0;
-        set_flashlight_sysfs(server);
-    }
+    if (server->brightness > 0)
+        sysfs_set_flashlight(server->sysfs, FALSE, 0);
+
+    sysfs_torch_free(server->sysfs);
 
     /* turns the torch off if it is on */
     camera_hal_torch_free(server->camera_hal);
-
-    GSList *current = server->sysfs_path;
-    while (current != NULL) {
-        g_free(current->data);
-        current = current->next;
-    }
-
-    g_slist_free(server->sysfs_path);
-    g_free(server->scalable_path);
     g_free(server);
 }
 
@@ -83,27 +71,26 @@ emit_property_changed(FlashlightServer *server, const gchar *property_name, GVar
 static void
 set_flashlight(FlashlightServer *server)
 {
-    /* off goes to every backend, each one only turns off what it turned on */
+    /* off goes to every backend */
     if (server->brightness == 0) {
-        set_flashlight_sysfs(server);
-        camera_hal_torch_set(server->camera_hal, FALSE);
-        set_flashlight_gstreamer(server);
+        sysfs_set_flashlight(server->sysfs, FALSE, 0);
+        camera_hal_set_torch(server->camera_hal, FALSE);
+        gst_set_flashlight(server->gst, FALSE);
         return;
     }
 
     /* the backend that is closest to the hardware first */
-    if (set_flashlight_sysfs(server))
+    if (sysfs_set_flashlight(server->sysfs, TRUE, server->brightness))
         return;
 
     /*
      * not while the torch is on through GStreamer, which has the camera open.
-     * the camera HAL is asked again every time, also after GStreamer was
-     * used: the camera provider may not have been up yet
+     * the camera HAL is asked again every time, also after GStreamer was used
      */
-    if (server->pipeline == NULL && camera_hal_torch_set(server->camera_hal, TRUE))
+    if (!gst_torch_is_active(server->gst) && camera_hal_set_torch(server->camera_hal, TRUE))
         return;
 
-    set_flashlight_gstreamer(server);
+    gst_set_flashlight(server->gst, TRUE);
 }
 
 static void
@@ -149,9 +136,9 @@ handle_get_property(GDBusConnection *connection,
     if (g_strcmp0(property_name, "Brightness") == 0)
         return g_variant_new_uint32(server->brightness);
     else if (g_strcmp0(property_name, "MaxBrightness") == 0)
-        return g_variant_new_uint32(server->max_brightness);
+        return g_variant_new_uint32(sysfs_torch_get_max_brightness(server->sysfs));
     else if (g_strcmp0(property_name, "Scalable") == 0)
-        return g_variant_new_boolean(server->scalable);
+        return g_variant_new_boolean(sysfs_torch_is_scalable(server->sysfs));
 
     g_set_error(error,
                 G_DBUS_ERROR,
@@ -190,10 +177,9 @@ initialize_server(GDBusConnection *connection)
     server = g_new0(FlashlightServer, 1);
     server->connection = connection;
     server->brightness = 0;
+    server->sysfs = sysfs_torch_init();
+    server->gst = gst_torch_init();
     server->camera_hal = camera_hal_torch_new();
-
-    initialize_sysfs_paths(server);
-    initialize_max_brightness(server);
 
     GDBusNodeInfo *introspection_data = g_dbus_node_info_new_for_xml(introspection_xml, &error);
     if (error != NULL) {

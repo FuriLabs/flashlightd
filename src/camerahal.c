@@ -5,7 +5,7 @@
 
 #include <gbinder.h>
 
-#include "flashlightd.h"
+#include "camerahal.h"
 
 /*
  * The flash LED through the Android camera HAL: ICameraDevice.setTorchMode()
@@ -392,7 +392,7 @@ camera_hal_torch_new(void)
  * is not lit through the camera HAL and that another backend has to do it.
  */
 gboolean
-camera_hal_torch_set(CameraHalTorch *torch, gboolean on)
+camera_hal_set_torch(CameraHalTorch *torch, gboolean on)
 {
     guint cameras = 0;
     guint refused = 0;
